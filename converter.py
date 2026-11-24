@@ -1,11 +1,11 @@
 """
-Audio transcription engine interfacing with Deepgram Nova-3 API.
+Audio transcription engine interfacing with Deepgram Nova API.
 """
 
 import os
+import requests
 from typing import Dict, Any, List
 from dotenv import load_dotenv
-from deepgram import DeepgramClient, PrerecordedOptions
 
 load_dotenv()
 
@@ -44,7 +44,7 @@ def transcribe_audio_deepgram(
     diarize: bool = True
 ) -> Dict[str, Any]:
     """
-    Transcribes an audio file using Deepgram's cloud API.
+    Transcribes an audio file using Deepgram's REST API.
     
     Returns:
         dict: {
@@ -62,64 +62,91 @@ def transcribe_audio_deepgram(
             "Deepgram API key is missing. Set it in .env or provide it directly."
         )
 
-    client = DeepgramClient(key.strip())
+    key = key.strip()
 
-    with open(file_path, "rb") as audio:
-        buffer_data = audio.read()
+    # Determine audio mime-type from extension
+    ext = os.path.splitext(file_path)[1].lower()
+    mime_map = {
+        ".mp3": "audio/mp3",
+        ".wav": "audio/wav",
+        ".m4a": "audio/m4a",
+        ".ogg": "audio/ogg",
+        ".flac": "audio/flac",
+        ".aac": "audio/aac",
+        ".webm": "audio/webm"
+    }
+    content_type = mime_map.get(ext, "audio/*")
 
-    payload = {"buffer": buffer_data}
+    headers = {
+        "Authorization": f"Token {key}",
+        "Content-Type": content_type
+    }
 
-    options = PrerecordedOptions(
-        model=model,
-        smart_format=True,
-        diarize=diarize,
-        punctuate=True,
-        utterances=True
-    )
+    params = {
+        "model": model,
+        "smart_format": "true",
+        "punctuate": "true",
+        "diarize": "true" if diarize else "false",
+        "utterances": "true"
+    }
 
-    try:
-        response = client.listen.prerecorded.v("1").transcribe_file(payload, options)
-    except Exception as exc:
-        # Fallback to nova-2 if model tier restricts nova-3
-        if model != "nova-2":
-            options.model = "nova-2"
-            response = client.listen.prerecorded.v("1").transcribe_file(payload, options)
-        else:
-            raise exc
+    url = "https://api.deepgram.com/v1/listen"
 
-    results = response.results
-    channels = results.channels
-    if not channels or not channels[0].alternatives:
+    with open(file_path, "rb") as audio_file:
+        audio_data = audio_file.read()
+
+    response = requests.post(url, headers=headers, params=params, data=audio_data)
+
+    # Fallback to nova-2 if model tier does not allow nova-3
+    if response.status_code == 400 and model != "nova-2":
+        params["model"] = "nova-2"
+        response = requests.post(url, headers=headers, params=params, data=audio_data)
+
+    if response.status_code != 200:
+        error_msg = response.text
+        try:
+            err_json = response.json()
+            error_msg = err_json.get("err_msg") or err_json.get("message") or error_msg
+        except Exception:
+            pass
+        raise RuntimeError(f"Deepgram API Error ({response.status_code}): {error_msg}")
+
+    data = response.json()
+    results = data.get("results", {})
+    channels = results.get("channels", [])
+
+    if not channels or not channels[0].get("alternatives"):
         return {"transcript": "", "duration": 0.0, "speaker_segments": [], "confidence": 0.0}
 
-    alt = channels[0].alternatives[0]
-    full_transcript = alt.transcript
-    confidence = getattr(alt, "confidence", 1.0)
-    duration = getattr(results.metadata, "duration", 0.0)
+    alt = channels[0]["alternatives"][0]
+    full_transcript = alt.get("transcript", "")
+    confidence = alt.get("confidence", 1.0)
+    duration = data.get("metadata", {}).get("duration", 0.0)
 
-    # Format speaker segments from utterances
+    # Format speaker segments
     speaker_segments = []
-    if results.utterances:
-        for utt in results.utterances:
-            speaker_label = f"Speaker {getattr(utt, 'speaker', 0)}"
+    utterances = results.get("utterances", [])
+
+    if utterances:
+        for utt in utterances:
+            speaker_label = f"Speaker {utt.get('speaker', 0)}"
             speaker_segments.append({
                 "speaker": speaker_label,
-                "text": utt.transcript.strip(),
-                "start": round(getattr(utt, "start", 0.0), 2),
-                "end": round(getattr(utt, "end", 0.0), 2)
+                "text": utt.get("transcript", "").strip(),
+                "start": round(utt.get("start", 0.0), 2),
+                "end": round(utt.get("end", 0.0), 2)
             })
-    elif alt.words:
-        # Group words by speaker if utterances not present
+    elif alt.get("words"):
         current_speaker = None
         current_words = []
         seg_start = 0.0
         seg_end = 0.0
 
-        for w in alt.words:
-            spk = getattr(w, "speaker", 0)
+        for w in alt.get("words", []):
+            spk = w.get("speaker", 0)
             if current_speaker is None:
                 current_speaker = spk
-                seg_start = getattr(w, "start", 0.0)
+                seg_start = w.get("start", 0.0)
 
             if spk != current_speaker:
                 speaker_segments.append({
@@ -129,11 +156,11 @@ def transcribe_audio_deepgram(
                     "end": round(seg_end, 2)
                 })
                 current_speaker = spk
-                current_words = [w.word]
-                seg_start = getattr(w, "start", 0.0)
+                current_words = [w.get("word", "")]
+                seg_start = w.get("start", 0.0)
             else:
-                current_words.append(w.word)
-                seg_end = getattr(w, "end", 0.0)
+                current_words.append(w.get("word", ""))
+                seg_end = w.get("end", 0.0)
 
         if current_words:
             speaker_segments.append({
