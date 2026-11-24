@@ -6,5 +6,10 @@ __pycache__/
 *.pyc
 *.pyo
 
+# Audio test files
+*.ogg
+*.wav
+*.mp3
+
 # Streamlit temporary data
 .streamlit/
