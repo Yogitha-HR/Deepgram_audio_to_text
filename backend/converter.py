@@ -4,10 +4,13 @@ Audio transcription engine interfacing with Deepgram Nova API.
 
 import os
 import requests
+from pathlib import Path
 from typing import Dict, Any, List
 from dotenv import load_dotenv
 
-load_dotenv()
+# Load .env explicitly from project root
+ROOT_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(dotenv_path=ROOT_DIR / ".env")
 
 SUPPORTED_AUDIO_FORMATS = [".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac", ".webm"]
 
