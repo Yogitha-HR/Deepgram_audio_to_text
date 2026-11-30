@@ -4,25 +4,23 @@ Streamlit web application for Deepgram audio-to-text transcription.
 
 import os
 import sys
-import json
 import time
 import tempfile
 from pathlib import Path
 import streamlit as st
-from dotenv import load_dotenv
 
-# Ensure project root is in sys.path so backend imports work reliably
+# Ensure project root is in sys.path
 ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-# Load environment variables from project root
-load_dotenv(dotenv_path=ROOT_DIR / ".env")
-
-from backend.converter import (
-    transcribe_audio_deepgram,
+from backend import (
+    TranscriptionController,
+    AudioValidationError,
     SUPPORTED_AUDIO_FORMATS,
-    AudioValidationError
+    get_api_key,
+    DEFAULT_MODEL,
+    FALLBACK_MODEL
 )
 
 st.set_page_config(
@@ -66,29 +64,29 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 st.markdown('<div class="main-header">🎙️ Deepgram Audio-to-Text Studio</div>', unsafe_allow_html=True)
-st.markdown('<div class="sub-header">Fast speech-to-text with automatic speaker diarization powered by Deepgram Nova-3.</div>', unsafe_allow_html=True)
+st.markdown('<div class="sub-header">Enterprise Speech-to-Text with Speaker Diarization powered by Deepgram Nova-3.</div>', unsafe_allow_html=True)
 
 # Sidebar Configuration
 with st.sidebar:
     st.header("⚙️ Configuration")
     
-    env_key = os.getenv("DEEPGRAM_API_KEY", "")
+    env_key = get_api_key()
     api_key_input = st.text_input(
         "Deepgram API Key",
         value=env_key,
         type="password",
-        help="Reads automatically from .env or enter here"
+        help="Loaded automatically from backend/config/settings.py (.env)"
     )
     
     if api_key_input:
-        st.success("API Key detected")
+        st.success("API Key Active")
     else:
         st.warning("Please provide your Deepgram API Key")
 
     st.markdown("---")
     model_choice = st.selectbox(
         "AI Model",
-        options=["nova-3", "nova-2"],
+        options=[DEFAULT_MODEL, FALLBACK_MODEL],
         index=0,
         help="Nova-3 is the newest flagship model; Nova-2 is the ultra-fast established model."
     )
@@ -96,10 +94,10 @@ with st.sidebar:
     diarize_toggle = st.checkbox(
         "Enable Speaker Diarization",
         value=True,
-        help="Detects distinct voices (Speaker 0, Speaker 1)."
+        help="Identifies distinct speakers (Speaker 0, Speaker 1)."
     )
 
-# Input Mode Selection: Upload vs Live Mic
+# Input Mode: File Upload or Live Microphone
 input_mode = st.radio(
     "Choose Audio Source:",
     options=["📁 Upload Audio File", "🎤 Record from Microphone"],
@@ -113,7 +111,7 @@ if input_mode == "📁 Upload Audio File":
     uploaded_file = st.file_uploader(
         "Upload Audio Recording",
         type=[fmt.replace(".", "") for fmt in SUPPORTED_AUDIO_FORMATS],
-        help="Supports MP3, WAV, M4A, OGG, FLAC"
+        help="Supports MP3, WAV, M4A, OGG, FLAC, AAC, WEBM"
     )
     if uploaded_file:
         audio_bytes = uploaded_file.read()
@@ -129,7 +127,7 @@ else:
             file_extension = ".wav"
             st.audio(audio_bytes, format="audio/wav")
     else:
-        st.info("Direct microphone input is available in Streamlit 1.37+. You can also record voice using Windows Sound Recorder and upload above.")
+        st.info("Direct microphone input is active in Streamlit 1.37+. You can also record voice using Windows Sound Recorder and upload above.")
 
 if audio_bytes:
     col_btn, _ = st.columns([1, 4])
@@ -138,24 +136,24 @@ if audio_bytes:
 
     if start_btn:
         if not api_key_input:
-            st.error("Please ensure your Deepgram API Key is set in .env or the left sidebar.")
+            st.error("Deepgram API Key is missing. Please set it in .env or the left sidebar.")
         else:
             with st.spinner(f"Transcribing audio with Deepgram {model_choice}..."):
-                # Write audio bytes to temporary file for backend processing
                 with tempfile.NamedTemporaryFile(delete=False, suffix=file_extension) as tmp_file:
                     tmp_file.write(audio_bytes)
                     tmp_path = tmp_file.name
 
                 try:
                     start_time = time.time()
-                    result = transcribe_audio_deepgram(
+                    # Call Controller Layer
+                    result_obj = TranscriptionController.transcribe_file(
                         file_path=tmp_path,
                         api_key=api_key_input,
                         model=model_choice,
                         diarize=diarize_toggle
                     )
                     elapsed = round(time.time() - start_time, 2)
-                    st.session_state["transcription_result"] = result
+                    st.session_state["transcription_result"] = result_obj.to_dict()
                     st.session_state["transcription_time"] = elapsed
                     st.success(f"Transcription completed in {elapsed} seconds!")
                 except AudioValidationError as e:

@@ -1,22 +1,42 @@
 # Deepgram Audio-to-Text Studio
 
-A speech-to-text web application using Python, Streamlit, and Deepgram Nova-3 API supporting audio file upload, live microphone recording, and automatic speaker diarization.
+An enterprise-grade Speech-to-Text web application using Python, Streamlit, and Deepgram Nova-3 API supporting audio upload, live microphone recording, and automatic speaker diarization.
 
-## Project Structure
+## Architecture
+
+This project follows the **Enterprise Layered Architecture Pattern** (Config, Models, Services, Controllers, and Frontend):
 
 ```text
 deepgram_audio_transcriber/
+│
 ├── backend/
-│   ├── __init__.py
-│   └── converter.py       # Deepgram API connection & transcription logic
+│   ├── config/
+│   │   ├── __init__.py
+│   │   └── settings.py       # API configuration, environment keys & whitelists
+│   │
+│   ├── models/
+│   │   ├── __init__.py
+│   │   └── schema.py         # Data structures (TranscriptionResult, SpeakerSegment)
+│   │
+│   ├── services/
+│   │   ├── __init__.py
+│   │   └── deepgram_service.py # Deepgram Cloud REST API communication (Nova-3)
+│   │
+│   ├── controllers/
+│   │   ├── __init__.py
+│   │   └── transcription_controller.py # File validation, orchestration & parsing
+│   │
+│   └── __init__.py
+│
 ├── frontend/
 │   ├── __init__.py
-│   └── app.py             # Streamlit web interface with upload & live mic
-├── app.py                 # Root application launcher
-├── requirements.txt       # Project dependencies
-├── .env                   # Environment credentials
-├── .gitignore             # Git ignore rules
-└── README.md              # Project documentation
+│   └── app.py                # Streamlit UI with file upload & live mic recording
+│
+├── app.py                    # Root entry point launcher
+├── requirements.txt          # Python dependencies
+├── .env                      # API Credentials (shielded by .gitignore)
+├── .gitignore                # Git ignore rules
+└── README.md                 # Project documentation
 ```
 
 ## Setup & Running
@@ -38,7 +58,8 @@ streamlit run frontend/app.py
 *(Or simply `streamlit run app.py`)*
 
 ## Features
-- **Input Options:** Audio file upload (.mp3, .wav, .m4a, .ogg, .flac) or live microphone recording.
-- **Deepgram Nova-3:** Sub-second cloud speech-to-text transcription.
-- **Speaker Diarization:** Automatic separation of Speaker 0 and Speaker 1.
-- **Export:** Instant download as .txt.
+- **Layered Architecture:** Strict decoupling of Config, Models, Services, Controllers, and Frontend.
+- **Dual Input Modes:** Audio file upload (.mp3, .wav, .m4a, .ogg, .flac) or live microphone speech.
+- **Deepgram Nova-3:** Sub-second speech recognition with automatic punctuation.
+- **Speaker Diarization:** Distinguishes multiple voices with timestamps.
+- **Export:** Instant one-click download as plain text (.txt).
